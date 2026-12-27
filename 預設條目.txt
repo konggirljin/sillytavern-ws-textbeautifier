@@ -25,3 +25,4 @@
 [[system]]: leave|退出者
 [[system]]: rename|操作者|新群名
 
+{{getvar::bubble_gal_instruction}}
