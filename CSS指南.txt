@@ -7,4 +7,5 @@
 每條 CSS 選擇器必須以 . 開頭。腳本會自動限定在 Custom 的 Shadow DOM。每個訊息的結構是 .line > .avatar 和 .line > .msg，右側為 .line.right，連續發言有 .same。頭像可能隱藏。氣泡內可用 .name、time、time b、blockquote、.voice、.wave span、.trans、.media。系統行用 .day。可用 .msg.kind-location a、.map-tile、.kind-contact、.kind-image、.kind-sticker、.kind-deleted、.kind-missed_call、.kind-call、.kind-video_call、.kind-reply、.kind-transfer、.kind-file、.kind-voice。
 支援漸層、多重陰影、文字陰影、邊框、圓角、:before、:after、Unicode 花紋、系統字型及 clamp()。覆蓋既有顏色可用 !important。請同時設計左右兩側，保留時間、語音按鈕和長文換行，兼容手機。使用百分比和 max-width，避免遮擋正文。禁止外部資源、url、image、@ 規則、CSS 註解、反斜線、巢狀規則、:host、fixed 或 sticky。勿使用不受信任的主題。
 可選欄位 incoming、out、leftInk、rightInk、edge 為六位 HEX，size 12–24、gap 和 curve 0–24、stroke 0–4 均為整數，font 可用 sans、serif、script、kai。使用 CSS 時請在 CSS 直接指定文字色、邊框和字型。
-匯入方式為外觀 → 匯入自訂氣泡 → 儲存設定。會覆蓋 Custom 槽，請先匯出舊款。
+匯入方式為外觀 → 匯入自訂氣泡 → 儲存設定。每次匯入會新增一款獨立主題，名稱使用 JSON 的 name 欄位或檔案名稱。
+
