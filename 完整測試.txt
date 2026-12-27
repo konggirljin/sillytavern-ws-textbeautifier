@@ -1,0 +1,71 @@
+凌晨三點，手機亮了。Matthew 的 IG 帳號還是 @matthew。
+
+[[wa|Matthew]]: [03:01] You awake?
+[[wa|Matthew]]: [03:01] 🥺
+[[wa|Natalie]]: [03:02] Matthew. It's three in the morning.
+[[wa|user]]: [03:02] 你還好嗎？
+[[wa|Matthew]]: [voice|12s|我只是想聽聽你的聲音。]
+[[wa|Matthew]]: [deleted]
+[[wa|Matthew]]: [missed_call]
+[[wa|user]]: [reply|You awake?|現在醒了。]
+[[wa|Matthew]]: [call|03:24]
+[[wa|Matthew]]: [video_call|12:38]
+[[wa|Matthew]]: [location|中環碼頭|22.287,114.159]
+[[wa|Matthew]]: [contact|James Wilson|+852 0000 0000]
+[[wa|Matthew]]: [transfer|HKD|520]
+[[wa|Matthew]]: [file|Weekend.pdf]
+[[wa|Matthew]]: [image|https://github.githubassets.com/favicons/favicon.png]
+[[wa|Matthew]]: [sticker|委屈小狗]
+[[wa|Matthew]]: [sticker|https://github.githubassets.com/favicons/favicon.png]
+
+她打開微信，想確認明天的集合地點。
+
+[[wc|group]]: 週末夜航
+[[wc|time]]: 03:15
+[[wc|system]]: add|James|Matthew
+[[wc|system]]: join|Sophia
+[[wc|James]]: [location|中環碼頭|22.287,114.159]
+[[wc|Sophia]]: [contact|James Wilson|+852 0000 0000]
+[[wc|user]]: [transfer|HKD|520]
+[[wc|James]]: [file|Weekend.pdf]
+[[wc|Matthew]]: [voice|6s|明晚見。]
+[[wc|system]]: rename|James|海上夜航
+[[wc|system]]: remove|James|Matthew
+[[wc|system]]: leave|Sophia
+[[wc|system]]: 船票已售罄。
+
+Instagram
+
+[[ins|Matthew]]: You looked beautiful tonight.
+[[ins|user]]: You literally just called me.
+[[ins|Matthew]]: And I'll do it again.
+[[ins|user]]: Goodnight!
+
+iMessage
+
+[[im|Mat]]: Coffee tomorrow?
+[[im|user]]: Only if you're buying.
+
+小說
+
+[[novel|Matthew]]: 雨停了。
+[[novel|user]]: 那就再走一段吧。
+
+西方奇幻
+
+[[fantasy|Rowan]]: Meet me beneath the silver oak.
+[[fantasy|user]]: I shall bring the lantern.
+
+古風
+
+[[gufeng|沈硯]]: 今夜月色甚好，可願同遊？
+[[gufeng|user]]: 待我取了披風，便隨你去。
+
+自訂
+
+[[custom|Matthew]]: One last wish?
+[[custom|user]]: Stay.
+
+她放下手機，又收到最後一條訊息。
+
+[[Matthew]]: Goodnight, my love. ❤️

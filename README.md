@@ -1,1 +1,9 @@
-# sillytavern-ws-textbeautifier
+# SillyTavern 文中氣泡
+
+[下載酒館助手腳本](https://raw.githubusercontent.com/konggirljin/sillytavern-ws-textbeautifier/main/文中氣泡.json) · [預設條目](預設條目.txt) · [完整測試](完整測試.txt) · [CSS 主題指南](CSS指南.txt)
+
+1. 將文中氣泡.json 匯入酒館助手全域腳本庫，啟用後按「文中氣泡」開啟設定。可使用快速回覆或腳本庫按鈕。
+2. 將預設條目.txt 加入預設。貼上完整測試時，把 Natalie 換成目前 Persona 名稱，Mat 可在通訊錄設成 Matthew 的別名。圖片示例使用 GitHub 圖示，點擊才載入外部圖片，除非開啟自動載入。
+3. 外觀支援八種主題。星夜鎏金為色彩主題，焦糖星光為 CSS 主題，請從外觀頁匯入。自訂槽一次保存一款，替換前可先匯出。只匯入可信來源。
+4. 顯示頁可選擇自動安裝。腳本啟動時向本倉庫檢查 manifest.json，預設手動確認更新。開啟自動安裝後會信任本倉庫發布的程式碼。更新以 SHA-256 比對下載內容，只替換目前腳本內容。預設及主題獨立更新。
+5. 語音為文字模擬，位置卡為示意圖，點擊可開啟 Google Maps。通話、轉帳、檔案及聯絡人為劇情顯示。三語切換只處理支援的通知和介面，保留對白原文。

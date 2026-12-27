@@ -1,0 +1,1059 @@
+(()=>{const guide = "文中氣泡 · CSS 主題製作指南\n把下面整段交給 AI，最後加上你想要的風格。\n\n請為 SillyTavern 文中氣泡製作一份 UTF-8 JSON 檔，只輸出合法 JSON，不要 Markdown、HTML 或 JavaScript。格式如下，css 是一個 JSON 字串。檔案小於 64 KiB，CSS 最多 48000 字元。沿用這個 format。\n{\"format\":\"bubble-v1\",\"css\":\".msg{background:#fff4eb;color:#38251f;border:1px solid #c9997d;border-radius:18px 18px 18px 4px}.right .msg{background:#49352e;color:#fff5db;border-radius:18px 18px 4px 18px}.msg::after{content:'✦';color:#c39353;margin-left:5px}\"}\n\n每條 CSS 選擇器必須以 . 開頭。腳本會自動限定在 Custom 的 Shadow DOM。每個訊息的結構是 .line > .avatar 和 .line > .msg，右側為 .line.right，連續發言有 .same。頭像可能隱藏。氣泡內可用 .name、time、time b、blockquote、.voice、.wave span、.trans、.media。系統行用 .day。可用 .msg.kind-location a、.map-tile、.kind-contact、.kind-image、.kind-sticker、.kind-deleted、.kind-missed_call、.kind-call、.kind-video_call、.kind-reply、.kind-transfer、.kind-file、.kind-voice。\n支援漸層、多重陰影、文字陰影、邊框、圓角、:before、:after、Unicode 花紋、系統字型及 clamp()。覆蓋既有顏色可用 !important。請同時設計左右兩側，保留時間、語音按鈕和長文換行，兼容手機。使用百分比和 max-width，避免遮擋正文。禁止外部資源、url、image、@ 規則、CSS 註解、反斜線、巢狀規則、:host、fixed 或 sticky。勿使用不受信任的主題。\n可選欄位 incoming、out、leftInk、rightInk、edge 為六位 HEX，size 12–24、gap 和 curve 0–24、stroke 0–4 均為整數，font 可用 sans、serif、script、kai。使用 CSS 時請在 CSS 直接指定文字色、邊框和字型。\n匯入方式為外觀 → 匯入自訂氣泡 → 儲存設定。會覆蓋 Custom 槽，請先匯出舊款。\r\n";
+function parseManifest(x) {
+    if (!x || typeof x.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(x.version) || typeof x.presetVersion !== 'string' || !x.presetVersion.trim() || x.presetVersion.length > 100 || typeof x.sha256 !== 'string' || !/^\w{64}$/.test(x.sha256) || !/^[a-f0-9]{64}$/.test(x.sha256))
+        throw Error('版本信息无效');
+    return { version: x.version, presetVersion: x.presetVersion, sha256: x.sha256 };
+}
+function isNewer(a, b) { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) {
+    if (x[i] !== y[i])
+        return x[i] > y[i];
+} return false; }
+function replaceScriptContent(trees, id, content) {
+    let count = 0;
+    const visit = (nodes) => nodes.map(node => { if (node.type === 'folder' && Array.isArray(node.scripts))
+        return { ...node, scripts: visit(node.scripts) }; if (node.type === 'script' && node.id === id) {
+        count++;
+        return { ...node, content };
+    } return node; });
+    const result = visit(trees);
+    if (count !== 1)
+        throw Error('无法唯一定位当前脚本，未更新');
+    return result;
+}
+function createUpdateChecker(load, now = Date.now, ttl = 300000) {
+    let cached = null, checkedAt = 0, pending = null;
+    return (force = false) => {
+        if (pending)
+            return pending;
+        if (!force && cached && now() - checkedAt < ttl)
+            return Promise.resolve(cached);
+        pending = Promise.resolve().then(load).then(raw => { const value = parseManifest(raw); cached = value; checkedAt = now(); return value; }).finally(() => { pending = null; });
+        return pending;
+    };
+}
+// SHA-256 fallback for non-secure LAN origins where Web Crypto is unavailable.
+const SHA256_K = new Uint32Array([0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]);
+function sha256Fallback(input) {
+    const size = Math.ceil((input.length + 9) / 64) * 64, bytes = new Uint8Array(size);
+    bytes.set(input);
+    bytes[input.length] = 0x80;
+    const view = new DataView(bytes.buffer), bits = input.length * 8;
+    view.setUint32(size - 8, Math.floor(bits / 0x100000000));
+    view.setUint32(size - 4, bits >>> 0);
+    const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]), w = new Uint32Array(64);
+    const rotr = (v, n) => (v >>> n) | (v << (32 - n));
+    for (let offset = 0; offset < size; offset += 64) {
+        for (let i = 0; i < 16; i++)
+            w[i] = view.getUint32(offset + i * 4);
+        for (let i = 16; i < 64; i++) {
+            const a = w[i - 15], b = w[i - 2], s0 = rotr(a, 7) ^ rotr(a, 18) ^ (a >>> 3), s1 = rotr(b, 17) ^ rotr(b, 19) ^ (b >>> 10);
+            w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+        }
+        let [a, b, c, d, e, f, g, x] = h;
+        for (let i = 0; i < 64; i++) {
+            const s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25), choice = (e & f) ^ (~e & g), t1 = (x + s1 + choice + SHA256_K[i] + w[i]) >>> 0, s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22), majority = (a & b) ^ (a & c) ^ (b & c), t2 = (s0 + majority) >>> 0;
+            x = g;
+            g = f;
+            f = e;
+            e = (d + t1) >>> 0;
+            d = c;
+            c = b;
+            b = a;
+            a = (t1 + t2) >>> 0;
+        }
+        for (const [i, v] of [a, b, c, d, e, f, g, x].entries())
+            h[i] = (h[i] + v) >>> 0;
+    }
+    return Array.from(h, x => x.toString(16).padStart(8, '0')).join('');
+}
+async function sha256Hex(content, subtle = globalThis.crypto?.subtle ?? null) {
+    const bytes = new TextEncoder().encode(content);
+    if (!subtle)
+        return sha256Fallback(bytes);
+    const digest = await subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('');
+}
+;
+const css = "* {\n  box-sizing: border-box;\n}\n:host {\n  display: block;\n  margin: 0;\n  color: #24372f;\n  font:\n    15px 'Segoe UI',\n    'Microsoft JhengHei',\n    sans-serif;\n  --green: #08765e;\n  --line: #e6eae6;\n  --r: 16px;\n}\nmain {\n  max-width: 1100px;\n  margin: auto;\n  display: grid;\n  grid-template-columns: 1.45fr 1fr;\n  gap: 5%;\n  align-items: center;\n  padding: 36px;\n}\narticle,\naside {\n  min-width: 0;\n}\nbutton,\ninput,\nselect {\n  font: inherit;\n  color: inherit;\n  accent-color: var(--green);\n}\nbutton,\nselect {\n  cursor: pointer;\n  border: 0;\n  background: none;\n  border-radius: 9px;\n  padding: 8px 12px;\n}\nbutton:hover {\n  background: #e1ebe5;\n}\nbutton:active {\n  transform: scale(0.97);\n}\nbutton.on,\n.primary {\n  color: white;\n  background: var(--green);\n}\n.primary:hover {\n  background: #065744;\n}\nheader,\nfooter,\n.row,\nnav,\n.line,\n.voice {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\nheader {\n  font-weight: 600;\n}\narticle header {\n  font-size: 13px;\n  color: #627269;\n}\np {\n  font:\n    17px/2 Georgia,\n    'PMingLiU',\n    serif;\n  letter-spacing: 0.04em;\n  margin: 20px 0;\n}\nnav {\n  background: #e7eae4;\n  border-radius: 11px;\n  padding: 3px;\n  font-size: 14px;\n  gap: 1px;\n}\nnav button {\n  flex: 1;\n  white-space: nowrap;\n}\nnav .on {\n  background: white;\n  color: var(--green);\n  box-shadow: 0 1px 4px #142f2114;\n}\naside {\n  background: white;\n  border: 1px solid #ffffff;\n  border-radius: 22px;\n  padding: 24px;\n  box-shadow:\n    0 14px 48px #344d4014,\n    0 2px 6px #344d4008;\n}\naside header {\n  font-size: 19px;\n  margin-bottom: 19px;\n}\naside nav {\n  background: #f1f4f1;\n}\naside footer {\n  border-top: 1px solid var(--line);\n  padding-top: 16px;\n  margin-top: 15px;\n  font-size: 14px;\n}\nfooter .primary {\n  padding: 10px 25px;\n}\nh4 {\n  font-size: 13px;\n  color: #697670;\n  margin: 22px 0 12px;\n  font-weight: 500;\n}\n.row {\n  min-height: 53px;\n  border-bottom: 1px solid var(--line);\n  font-size: 14px;\n}\n.row:last-child {\n  border: 0;\n}\n.grid {\n  display: grid;\n  grid-template-columns: repeat(3, 1fr);\n  gap: 9px;\n  margin-bottom: 14px;\n}\n.grid button {\n  border: 1px solid #dfe4df;\n  font-size: 13px;\n  padding: 13px 0 9px;\n}\n.grid .on {\n  border-color: var(--green);\n  background: #f1faf5;\n  color: var(--green);\n  font-weight: 600;\n  box-shadow: inset 0 0 0 0.5px;\n}\ni {\n  display: block;\n  width: 45px;\n  margin: 0 auto 10px;\n}\ni:before,\ni:after {\n  display: block;\n  content: '';\n  width: 31px;\n  height: 11px;\n  background: var(--a);\n  border-radius: 6px 6px 6px 1px;\n}\ni:after {\n  margin: 3px 0 0 auto;\n  background: var(--b);\n  border-radius: 6px 6px 1px 6px;\n}\ninput[type='checkbox'] {\n  appearance: none;\n  width: 38px;\n  height: 23px;\n  border-radius: 20px;\n  background: #ced5d0;\n  padding: 3px;\n  cursor: pointer;\n}\ninput:checked {\n  background: var(--green);\n}\ninput[type='checkbox']:before {\n  content: '';\n  display: block;\n  width: 17px;\n  height: 17px;\n  border-radius: 50%;\n  background: white;\n}\ninput:checked:before {\n  margin-left: auto;\n}\ninput[type='text'],\nselect {\n  border: 1px solid var(--line);\n  padding: 7px;\n  border-radius: 7px;\n  max-width: 60%;\n}\ninput[type='color'] {\n  border: none;\n  background: none;\n}\ninput[type='range'] {\n  max-width: 38%;\n}\n.help {\n  border: 1px solid #a9b5af;\n  font: 12px Georgia;\n  width: 17px;\n  height: 17px;\n  padding: 0;\n  color: #758079;\n  margin-left: 5px;\n}\n.tip {\n  font-size: 13px;\n  line-height: 1.7;\n  color: #48635a;\n  padding: 10px;\n  background: #f3f6f4;\n}\narticle.chat {\n  position: relative;\n  isolation: isolate;\n  background: var(--bg);\n  border-radius: var(--r);\n  padding: 18px 14px;\n  font:\n    var(--size)/1.45 'Segoe UI',\n    'Microsoft JhengHei',\n    sans-serif;\n  color: #171e1b;\n  overflow: hidden;\n}\narticle.chat > svg {\n  position: absolute;\n  inset: 0;\n  z-index: -1;\n  width: 100%;\n  height: 100%;\n}\n.day {\n  width: fit-content;\n  background: #fffc;\n  border-radius: 8px;\n  padding: 5px 12px;\n  margin: 0 auto 14px;\n  color: #526260;\n  font-size: 12px;\n  box-shadow: 0 1px 2px #0001;\n}\n.line {\n  justify-content: flex-start;\n  align-items: flex-start;\n  margin-top: 11px;\n}\n.right {\n  flex-direction: row-reverse;\n}\n.same {\n  margin-top: 4px;\n}\nimg {\n  flex-shrink: 0;\n  width: 34px;\n  height: 34px;\n  border-radius: 50%;\n  object-fit: cover;\n}\n.same img {\n  visibility: hidden;\n}\n.msg {\n  background: var(--in);\n  border-radius: var(--curve);\n  padding: 7px 10px;\n  max-width: 81%;\n  overflow-wrap: anywhere;\n  position: relative;\n  box-shadow: 0 1px 1px #0002;\n}\n.right .msg {\n  background: var(--out);\n  color: var(--ink);\n}\n.wa .line:not(.same) .msg:before {\n  content: '';\n  position: absolute;\n  top: 0;\n  left: -6px;\n  border-top: 12px solid var(--in);\n  border-left: 14px solid transparent;\n}\n.wa .right:not(.same) .msg:before {\n  right: -6px;\n  left: auto;\n  border-left: 0;\n  border-top-color: var(--out);\n  border-right: 14px solid transparent;\n}\ntime {\n  float: right;\n  margin: 6px 0 -3px 13px;\n  font: 11px/16px 'Segoe UI';\n  opacity: 0.73;\n}\ntime b {\n  color: #009de7;\n  letter-spacing: -4px;\n  margin-right: 4px;\n  font-size: 14px;\n}\n.name {\n  font-weight: 600;\n  font-size: 13px;\n  color: #08765e;\n  margin-bottom: 2px;\n}\n.voice {\n  max-width: 100%;\n  width: 207px;\n  color: #637575;\n}\n.voice button {\n  padding: 2px 6px;\n  font-size: 19px;\n}\n.wave {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  flex: 1;\n}\n.wave span {\n  flex: 1;\n  background: currentColor;\n  border-radius: 2px;\n  opacity: 0.55;\n}\n.wave span:first-child {\n  background: #17afe7;\n  opacity: 1;\n}\n.trans {\n  font-size: 14px;\n  margin-top: 5px;\n}\n[hidden] {\n  display: none !important;\n}\n:host {\n  font-family: 'Segoe UI', 'Microsoft JhengHei', sans-serif;\n}\narticle.chat {\n  padding: 0;\n  background: transparent;\n  border-radius: 0;\n  overflow: visible;\n  margin: 9px 0;\n  text-align: left;\n}\n.day {\n  text-align: center;\n}\ndialog {\n  width: min(440px, 94vw);\n  max-height: 90dvh;\n  padding: 0;\n  border: 0;\n  border-radius: 22px;\n  background: white;\n  color: #24372f;\n  overscroll-behavior: contain;\n}\ndialog::backdrop {\n  background: #18271f66;\n}\naside {\n  padding: 20px;\n  box-shadow: none;\n}\n.line {\n  gap: 9px;\n}\n.msg {\n  max-width: min(80%, 38em);\n  white-space: pre-wrap;\n}\n.avatar {\n  width: 34px;\n  height: 34px;\n  border-radius: 100%;\n  background: #d1e8e0;\n  color: #175943;\n  display: grid;\n  place-items: center;\n  flex: none;\n}\n.same .avatar {\n  visibility: hidden;\n}\n.same {\n  margin-top: 0;\n}\n.media {\n  width: 100%;\n  height: auto;\n  border-radius: 8px;\n  display: block;\n  max-width: 280px;\n}\nblockquote {\n  margin: 0 0 4px;\n  border-left: 3px solid #289c85;\n  padding: 4px 8px;\n  background: #0001;\n  white-space: pre-wrap;\n}\na {\n  color: inherit;\n}\n.voice {\n  color: inherit;\n  max-width: 100%;\n}\n.voice button {\n  color: inherit;\n}\n.row input:not([type='checkbox']) {\n  min-width: 0;\n}\n.row input[type='file'] {\n  max-width: 60%;\n}\ntextarea {\n  width: 100%;\n  height: 100px;\n}\n@media (max-width: 500px) {\n  aside {\n    padding: 15px;\n  }\n  nav button {\n    padding: 8px;\n  }\n  .msg {\n    max-width: calc(100% - 44px);\n  }\n}\n:host(.inline-bubbles-host) {\n  display: flex;\n  flex-direction: column;\n  gap: 0;\n  white-space: normal;\n  margin: 6px 0;\n}\narticle.chat {\n  margin: 0;\n  padding: 0;\n  display: block;\n}\narticle.chat + article.chat {\n  margin-top: var(--gap);\n}\narticle.chat .line,\n.day {\n  margin: 0;\n}\n.day {\n  margin-inline: auto;\n}\n.chat .same .avatar {\n  height: 0;\n}\n.column {\n  max-width: 80%;\n  display: flex;\n  align-items: flex-start;\n  flex-direction: column;\n  gap: 3px;\n}\n.right .column {\n  align-items: flex-end;\n}\n.wc .msg {\n  max-width: 100%;\n  border-radius: 6px;\n  box-shadow: none;\n  padding: 8px 11px;\n}\n.wc .caption {\n  font:\n    12px/1.3 'Segoe UI',\n    sans-serif;\n  color: #838383;\n}\n.wc .avatar,\n.wc img:not(.media) {\n  border-radius: 3px;\n  width: 38px;\n  height: 38px;\n}\n.wc .line {\n  gap: 12px;\n}\n.wc .msg:before {\n  content: '';\n  position: absolute;\n  top: 12px;\n  left: -5px;\n  width: 10px;\n  height: 10px;\n  background: inherit;\n  transform: rotate(45deg);\n}\n.wc .right .msg:before {\n  left: auto;\n  right: -5px;\n}\n.wc time,\n.ig time,\n.ig .name {\n  display: none;\n}\n.ig .line {\n  align-items: flex-end;\n  gap: 6px;\n}\n.ig .msg {\n  background: var(--in);\n  color: white;\n  padding: 9px 14px;\n  box-shadow: none;\n  border-radius: 21px;\n}\n.ig .right .msg {\n  background: var(--out);\n}\n.ig .avatar,\n.ig img:not(.media) {\n  width: 26px;\n  height: 26px;\n}\n.book {\n  width: 100%;\n  max-width: 100%;\n  background: #f4f7f5;\n  padding: 12px;\n}\n.people {\n  display: grid;\n  grid-template-columns: repeat(3, minmax(0, 1fr));\n  gap: 8px;\n  margin: 18px 0;\n}\n.people button {\n  display: flex;\n  align-items: center;\n  flex-direction: column;\n  gap: 7px;\n  font-size: 13px;\n  overflow-wrap: anywhere;\n}\n.people img,\n.people .avatar {\n  width: 46px;\n  height: 46px;\n  font-size: 19px;\n}\n.row label {\n  cursor: pointer;\n}\n.row {\n  overflow-wrap: anywhere;\n}\n.custom .name {\n  color: inherit !important;\n}\n.fantasy .msg,\n.gufeng .msg {\n  padding: 12px 21px;\n  border-radius: 3px;\n  line-height: 1.55;\n}\n.fantasy .msg {\n  color: #492907;\n  background-image:\n    radial-gradient(ellipse at 50% 40%, #fffcda77, transparent 73%),\n    repeating-linear-gradient(112deg, #7e49120a 0 1px, transparent 1px 4px);\n  border: 1px solid #95642f;\n  outline: 1px solid #96612199;\n  outline-offset: -5px;\n  box-shadow:\n    inset 0 0 17px #994b1d6b,\n    0 2px 3px #4d2f1626;\n  font:\n    italic 1.2em/1.45 'Monotype Corsiva',\n    'Apple Chancery',\n    'Segoe Script',\n    Georgia,\n    serif;\n}\n.fantasy .msg:before,\n.fantasy .msg:after {\n  content: '✥';\n  position: absolute;\n  font: 15px Georgia;\n  color: #805023;\n  top: -4px;\n  left: -3px;\n}\n.fantasy .msg:after {\n  inset: auto -3px -4px auto;\n}\n.fantasy .name {\n  color: #804419 !important;\n  font: small-caps 15px Georgia;\n  letter-spacing: 0.07em;\n}\n.fantasy .avatar,\n.fantasy img {\n  outline: 2px solid #a6783e;\n  outline-offset: 1px;\n}\n.gufeng .msg {\n  color: #233a36;\n  font:\n    1.09em/1.7 DFKai-SB,\n    KaiTi,\n    STKaiti,\n    'Songti TC',\n    serif;\n  border: 1px solid #849487;\n  border-inline: 4px double #658076;\n  background-image: linear-gradient(165deg, #ffffff54, transparent 48%, #466d5b14);\n  box-shadow: 0 2px 4px #36443713;\n}\n.gufeng .name {\n  color: #93382d !important;\n  font: inherit;\n  letter-spacing: 0.15em;\n}\n.gufeng .msg:after {\n  content: '印';\n  font: 11px serif;\n  position: absolute;\n  bottom: 3px;\n  right: 3px;\n  color: #af3929;\n  border: 1px solid;\n  border-radius: 2px;\n}\n.gufeng .avatar,\n.gufeng img {\n  outline: 1px solid #758977;\n  outline-offset: 2px;\n}\n.gufeng time b,\n.fantasy time b {\n  color: inherit;\n}\nheader small,\nheader [data-update] {\n  font-size: 12px;\n  color: #08765e;\n  padding: 3px;\n}\n.kind-location a {\n  display: flex;\n  flex-direction: column;\n  gap: 7px;\n  text-decoration: none;\n  font-weight: bold;\n}\n.kind-location br {\n  display: none;\n}\n.map-tile {\n  display: grid;\n  place-items: center;\n  width: min(200px, 42vw);\n  height: 86px;\n  border-radius: 6px;\n  font-size: 23px;\n  background:\n    linear-gradient(26deg, transparent 36%, #fff 37% 42%, transparent 43%),\n    linear-gradient(113deg, transparent 51%, #fff 52% 57%, transparent 58%),\n    linear-gradient(145deg, #c1dcbc 25%, #ece8d6 25% 74%, #a6d7ed 74%);\n}\n.wc .kind-location a {\n  flex-direction: column-reverse;\n}\n.wc .kind-location,\n.wc .kind-contact,\n.wc .kind-file {\n  background: white;\n}\n.wc .kind-transfer {\n  background: #ef983d;\n  color: white;\n}\n.wa .kind-contact b,\n.wa .kind-location a {\n  color: #07604d;\n}\n.wc .kind-contact b,\n.wc .kind-file {\n  border-bottom: 1px solid #ddd;\n  padding-bottom: 4px;\n}\n.ig .map-tile,\n.im .map-tile {\n  border-radius: 15px;\n}\n.fantasy .map-tile,\n.gufeng .map-tile {\n  filter: sepia(0.6);\n}\n.ig .wave span,\n.im .wave span {\n  border-radius: 20px;\n}\n.wa .kind-missed_call {\n  color: #b12c36;\n}\n.wc .wave {\n  transform: scaleX(-1);\n}\n";
+const QR_SET = '文中氣泡｜設定';
+const QR_LABEL = '文中氣泡';
+const QR_EVENT = 'inline-bubbles:open';
+const QR_COMMAND = `/event-emit event="${QR_EVENT}"`;
+async function enableQuickReply(api) {
+    if (!api ||
+        typeof api.getSetByName !== 'function' ||
+        typeof api.listGlobalSets !== 'function' ||
+        typeof api.createSet !== 'function' ||
+        typeof api.createQuickReply !== 'function' ||
+        typeof api.addGlobalSet !== 'function')
+        throw Error('无法使用快速回复，请先启用酒馆快速回复功能');
+    if (api.settings?.isEnabled === false)
+        throw Error('请先在酒馆扩展中启用快速回复');
+    let set = api.getSetByName(QR_SET);
+    if (!set) {
+        await api.createSet(QR_SET, { disableSend: false, injectInput: false, placeBeforeInput: false });
+        set = api.getSetByName(QR_SET);
+        if (!set)
+            throw Error('无法创建快速回复入口');
+        api.createQuickReply(QR_SET, QR_LABEL, { message: QR_COMMAND });
+    }
+    const qr = api.getQrByLabel?.(QR_SET, QR_LABEL);
+    if (!qr || qr.message !== QR_COMMAND)
+        throw Error('已有同名快速回复集合或按钮内容不同，请检查后再试');
+    if (qr.isHidden) {
+        if (typeof api.updateQuickReply !== 'function')
+            throw Error('无法显示快速回复入口');
+        api.updateQuickReply(QR_SET, QR_LABEL, { isHidden: false });
+    }
+    if (!api.listGlobalSets().includes(QR_SET))
+        api.addGlobalSet(QR_SET, true);
+}
+function disableQuickReply(api) {
+    if (!api || typeof api.getSetByName !== 'function' || !api.getSetByName(QR_SET))
+        return;
+    const qr = api.getQrByLabel?.(QR_SET, QR_LABEL);
+    if (!qr || qr.message !== QR_COMMAND)
+        return;
+    const set = api.getSetByName(QR_SET);
+    if (!Array.isArray(set.qrList) || set.qrList.length !== 1) {
+        if (typeof api.updateQuickReply !== 'function')
+            throw Error('无法安全关闭快速回复入口');
+        api.updateQuickReply(QR_SET, QR_LABEL, { isHidden: true });
+        return;
+    }
+    if (api.listGlobalSets?.().includes(QR_SET))
+        api.removeGlobalSet(QR_SET);
+}
+const VERSION = '0.4.0';
+const BASE = 'https://raw.githubusercontent.com/konggirljin/sillytavern-ws-textbeautifier/main/';
+function customRules(input) {
+    if (typeof input !== 'string' ||
+        input.length > 48000 ||
+        /[@\\]|url\s*\(|image(-set)?\s*\(|:host|::slotted|\/\*|position\s*:\s*(fixed|sticky)/i.test(input))
+        throw Error();
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(input);
+    if (!sheet.cssRules.length)
+        throw Error();
+    return Array.from(sheet.cssRules, r => {
+        if (!(r instanceof CSSStyleRule) || r.cssRules?.length || !r.style.length)
+            throw Error();
+        const sel = r.selectorText
+            .split(',')
+            .map(x => {
+            if (!x.trim().startsWith('.'))
+                throw Error();
+            return 'article.custom ' + x.trim();
+        })
+            .join(',');
+        return sel + '{' + r.style.cssText + '}';
+    }).join('\n');
+}
+const skin = {
+    incoming: '#ffffff',
+    out: '#d9fdd3',
+    leftInk: '#252525',
+    rightInk: '#252525',
+    edge: '#bbbaba',
+    stroke: 0,
+    font: 'sans',
+    curve: 9,
+    size: 16,
+    gap: 6,
+};
+const fonts = {
+    sans: 'inherit',
+    serif: 'Georgia, PMingLiU, serif',
+    script: '"Monotype Corsiva","Apple Chancery","URW Chancery L",cursive',
+    kai: 'KaiTi, DFKai-SB, STKaiti, serif',
+};
+function validateSkin(v) {
+    if (v?.format !== 'bubble-v1')
+        throw Error();
+    const clean = { ...skin };
+    for (const [key, base] of Object.entries(skin)) {
+        const value = v[key];
+        if (typeof base === 'number'
+            ? !Number.isInteger(value) || value < (key === 'size' ? 12 : 0) || value > (key === 'stroke' ? 4 : 24)
+            : typeof value !== 'string' || (key === 'font' ? !Object.hasOwn(fonts, value) : !/^#[a-f0-9]{6}$/i.test(value)))
+            throw Error();
+        Object.assign(clean, { [key]: value });
+    }
+    return clean;
+}
+const defaults = {
+    ...skin,
+    theme: 0,
+    customCSS: '',
+    autoUpdate: false,
+    gap: 6,
+    lang: 'zh-Hant',
+    size: 16,
+    curve: 9,
+    right: true,
+    avatar: true,
+    names: true,
+    clock: true,
+    read: true,
+    voice: true,
+    trans: false,
+    media: false,
+    contacts: [],
+};
+const themes = ['WhatsApp', 'iMessage', 'WeChat', 'Instagram', 'Novel', 'Custom', '西方奇幻', '古風'];
+const palettes = [
+    ['#ffffff', '#d9fdd3'],
+    ['#e9e9eb', '#0975eb'],
+    ['#ffffff', '#afe47d'],
+    ['#303030', '#803bee'],
+    ['#faf9f4', '#e8e1d4'],
+    undefined,
+    ['#f5dfae', '#e8c78b'],
+    ['#fffaf0', '#dceae1'],
+];
+const norm = (x) => x.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+const safePic = (x) => (/^(https:\/\/|data:image\/(?:png|jpeg|webp|gif);base64,|\/(?!\/))/i.test(x) ? x : '');
+const esc = (x) => x.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
+function parse(line) {
+    const m = line.match(/^\s*\[\[(?:((?:wa|im|wc|ins|novel|custom|fantasy|gufeng))\|)?([^\[\]|\n]{1,64})\]\]\s*[:：]\s*(.+?)\s*$/i);
+    if (!m || !m[2].trim() || !m[3].trim())
+        return;
+    return {
+        theme: ['wa', 'im', 'wc', 'ins', 'novel', 'custom', 'fantasy', 'gufeng'].indexOf(m[1]?.toLowerCase()),
+        who: m[2].trim(),
+        body: m[3].trim(),
+    };
+}
+$(() => {
+    const doc = window.parent.document, api = window.parent.quickReplyApi;
+    const vars = { type: 'script', script_id: getScriptId() };
+    let s = { ...defaults, ...getVariables(vars).bubbles };
+    const scope = () => SillyTavern.characters?.[Number(SillyTavern.characterId)]?.avatar || SillyTavern.name2 || '';
+    const chatKey = (id = SillyTavern.getCurrentChatId?.()) => id ? 'chat:' + JSON.stringify([scope(), id.replace(/\.jsonl$/i, '')]) : '';
+    const title = (k) => {
+        if (!k)
+            return '全域';
+        if (!k.startsWith('chat:'))
+            return '角色卡 · ' + k;
+        try {
+            return JSON.parse(k.slice(5)).reverse().join(' · ');
+        }
+        catch {
+            return k;
+        }
+    };
+    let selected = '', history = [], editing = false;
+    const tr = (tw, cn, en) => (s.lang === 'en' ? en : s.lang === 'zh-Hans' ? cn : tw);
+    function notice(body) {
+        let [event, x, y] = body.split('|');
+        const add = body.match(/^(.+?)\s*(?:已將|已将|將|将|added )\s*(.+?)\s*(?:新增至群組|新增到群組|添加到群组|加入群組|加入群组|to the group)$/i);
+        const left = body.match(/^(.+?)\s*(?:已退出群組|已退出群组|left the group)$/i);
+        const rename = body.match(/^(.+?)\s*(?:已將群組名稱改為|已将群组名称改为|renamed the group to )\s*(.+)$/i);
+        if (add)
+            [event, x, y] = ['add', add[1], add[2]];
+        if (left)
+            [event, x] = ['leave', left[1]];
+        if (rename)
+            [event, x, y] = ['rename', rename[1], rename[2]];
+        const join = body.match(/^(.+?)\s*(?:已加入群組|已加入群组|joined the group)$/i);
+        const remove = body.match(/^(.+?)\s*(?:已將|已将|removed )\s*(.+?)\s*(?:移出群組|移出群组|from the group)$/i);
+        if (join)
+            [event, x] = ['join', join[1]];
+        if (remove)
+            [event, x, y] = ['remove', remove[1], remove[2]];
+        if (!x)
+            return body;
+        if (event === 'leave')
+            return x + tr(' 已退出群組', ' 已退出群组', ' left the group');
+        if (event === 'join')
+            return x + tr(' 已加入群組', ' 已加入群组', ' joined the group');
+        if (!y)
+            return body;
+        if (event === 'add')
+            return tr(x + ' 已將 ' + y + ' 新增到群組', x + ' 已将 ' + y + ' 添加到群组', x + ' added ' + y + ' to the group');
+        if (event === 'rename')
+            return x + tr(' 已將群組名稱改為 ', ' 已将群组名称改为 ', ' renamed the group to ') + y;
+        if (event === 'remove')
+            return tr(x + ' 已將 ' + y + ' 移出群組', x + ' 已将 ' + y + ' 移出群组', x + ' removed ' + y + ' from the group');
+        return body;
+    }
+    const person = (raw) => {
+        const key = norm(raw), user = SillyTavern.name1 || 'User', char = SillyTavern.name2 || 'Char';
+        const contacts = s.contacts
+            .filter(c => c.scope === chatKey() || !c.scope || c.scope === scope())
+            .sort((a, b) => Number(b.scope === chatKey()) - Number(a.scope === chatKey()) || Number(!!b.scope) - Number(!!a.scope));
+        const self = key === norm(user) || key === 'user' || key === '我';
+        const match = self
+            ? contacts.find(c => norm(c.name) === norm(user)) || contacts.find(c => c.user)
+            : contacts.find(c => [c.name, ...c.aliases.split(/[,，]/)].some(x => norm(x) === key));
+        const candidates = [...new Set([user, char, ...contacts.map(c => c.name)])].filter(n => norm(n).startsWith(key));
+        const name = match?.name ||
+            (['user', '我', norm(user)].includes(key)
+                ? user
+                : ['char', norm(char)].includes(key)
+                    ? char
+                    : key.length >= 3 && candidates.length === 1
+                        ? candidates[0]
+                        : raw);
+        const c = match || contacts.find(x => norm(x.name) === norm(name));
+        const me = self || c?.user || norm(name) === norm(user) || key === 'user';
+        let pic = c?.pic || '';
+        if (!pic)
+            try {
+                pic = (me ? getPersonaAvatarPath('current') : getCharAvatarPath(name === char ? 'current' : name)) || '';
+            }
+            catch { }
+        return { me, name, label: c?.display || name, pic };
+    };
+    function special(body) {
+        const m = body.match(/^\[([a-z_]+)(?:\|(.+))?\]$/i);
+        if (!m)
+            return esc(body);
+        const [a = '', b = '', ...rest] = (m[2] || '').split('|'), A = esc(a), B = esc([b, ...rest].join('|'));
+        switch (m[1].toLowerCase()) {
+            case 'voice':
+                return s.voice
+                    ? '<div class="voice"><button data-trans aria-label="' +
+                        tr('展開語音文字', '展开语音文字', 'Show transcript') +
+                        '">▶</button><div class="wave">' +
+                        Array.from({ length: 32 }, (_, i) => '<span style="height:' +
+                            Math.round(4 + 20 * Math.abs(Math.sin(i * 0.34) * Math.cos(i))) +
+                            'px"></span>').join('') +
+                        '</div><small>' +
+                        A +
+                        '</small></div><div class="trans" ' +
+                        (s.trans ? '' : 'hidden') +
+                        '>' +
+                        B +
+                        '</div>'
+                    : '' + tr('語音 ', '语音 ', 'Voice ') + '' + A + ' ' + B;
+            case 'location':
+                return ('<a href="https://www.google.com/maps/search/?api=1&query=' +
+                    encodeURIComponent(b || a) +
+                    '" target="_blank" rel="noopener noreferrer">📍 ' +
+                    A +
+                    '</a><br><small>' +
+                    B +
+                    '</small>');
+            case 'contact':
+                return '👤 <b>' + A + '</b><br>' + B;
+            case 'image':
+            case 'sticker':
+                return /^https:\/\//i.test(a)
+                    ? '<button data-img="' + A + '">▧ ' + tr('顯示圖片', '显示图片', 'Show image') + '</button>'
+                    : '' + tr('貼圖', '贴图', 'Sticker') + ' · ' + A;
+            case 'deleted':
+                return '<em>' + tr('此訊息已被刪除', '此消息已被删除', 'This message was deleted') + '</em>';
+            case 'missed_call':
+                return '☎ ' + tr('未接來電', '未接来电', 'Missed call') + '';
+            case 'call':
+                return '☎ ' + tr('語音通話', '语音通话', 'Voice call') + '　' + A;
+            case 'video_call':
+                return '▸ ' + tr('視像通話', '视频通话', 'Video call') + '　' + A;
+            case 'reply':
+                return '<blockquote>' + A + '</blockquote>' + B;
+            case 'transfer':
+                return '' + tr('轉帳', '转账', 'Transfer') + '　<b>' + A + ' ' + B + '</b>';
+            case 'file':
+                return '📎 ' + A;
+            default:
+                return esc(body);
+        }
+    }
+    function shadow(el) {
+        const root = el.attachShadow({ mode: 'open' }), style = doc.createElement('style');
+        style.textContent = css;
+        root.append(style);
+        return root;
+    }
+    function render(root, rows) {
+        root.querySelector('style[data-extra]')?.remove();
+        if (s.customCSS) {
+            const extra = doc.createElement('style');
+            extra.dataset.extra = '';
+            extra.textContent = customRules(s.customCSS);
+            root.append(extra);
+        }
+        root.querySelectorAll('article').forEach(x => x.remove());
+        let last = '', theme = s.theme, time = '';
+        let pos = 0;
+        for (const { theme: t, who, body } of rows) {
+            if (t >= 0)
+                theme = t;
+            const art = doc.createElement('article');
+            art.className = 'chat ' + ['wa', 'im', 'wc', 'ig', 'novel', 'custom', 'fantasy', 'gufeng'][theme];
+            art.style.setProperty('--gap', s.gap + 'px');
+            const progress = pos++ / Math.max(1, rows.length - 1);
+            root.append(art);
+            const key = norm(who);
+            if (['time', 'system', 'group'].includes(key)) {
+                time = key === 'time' ? body : '';
+                art.innerHTML = '<div class="day">' + esc(key === 'system' ? notice(body) : body) + '</div>';
+                last = '';
+                continue;
+            }
+            const p = person(who), same = last === p.name, right = p.me === s.right;
+            last = p.name;
+            const [a, b] = palettes[theme] || [s.incoming, s.out];
+            const dark = theme === 1 || theme === 3;
+            art.style.cssText =
+                '--gap:' +
+                    s.gap +
+                    'px;--in:' +
+                    a +
+                    ';--out:' +
+                    b +
+                    ';--ink:' +
+                    (dark ? 'white' : 'inherit') +
+                    ';--curve:' +
+                    (dark ? 19 : theme === 2 ? 4 : s.curve) +
+                    'px;--size:' +
+                    s.size +
+                    'px';
+            if (theme === 3) {
+                art.style.setProperty('--out', 'linear-gradient(165deg,hsl(' +
+                    (292 - 62 * progress) +
+                    ' 70% 46%),hsl(' +
+                    (280 - 56 * progress) +
+                    ' 70% 51%))');
+            }
+            const stamp = body.match(/^\[([0-2]\d:[0-5]\d)\]\s*(.+)$/);
+            const clock = stamp?.[1] || time;
+            art.innerHTML =
+                '<div class="line ' +
+                    (same ? 'same ' : '') +
+                    (right ? 'right' : '') +
+                    '">' +
+                    (s.avatar ? '<span class="avatar">' + esc(Array.from(p.label)[0] || '?') + '</span>' : '') +
+                    '<div class="msg">' +
+                    (!same && s.names && !p.me
+                        ? '<div class="name" style="color:' +
+                            (right && dark ? 'white' : ['#08765e', '#994563', '#66519c', '#985228'][p.name.charCodeAt(0) % 4]) +
+                            '">' +
+                            esc(p.label) +
+                            '</div>'
+                        : '') +
+                    special(stamp?.[2] || body) +
+                    ((s.clock && clock) || (p.me && s.read)
+                        ? '<time>' + (s.clock ? esc(clock) : '') + (p.me && s.read ? ' <b>✓✓</b>' : '') + '</time>'
+                        : '') +
+                    '</div></div>';
+            const msg = art.querySelector('.msg');
+            const kind = (stamp?.[2] || body).match(/^\[([a-z_]+)(?:\||\])/i)?.[1].toLowerCase();
+            if (kind)
+                msg.classList.add('kind-' + kind);
+            if (kind === 'location') {
+                const link = msg.querySelector('a');
+                if (link) {
+                    const tile = doc.createElement('span');
+                    tile.className = 'map-tile';
+                    tile.textContent = '📍';
+                    link.textContent = link.textContent.replace('📍 ', '');
+                    link.prepend(tile);
+                }
+            }
+            if (theme === 5 && !s.customCSS) {
+                msg.style.color = right ? s.rightInk : s.leftInk;
+                msg.style.border = s.stroke + 'px solid ' + s.edge;
+                msg.style.fontFamily = fonts[s.font];
+            }
+            if (theme === 2) {
+                const col = doc.createElement('div');
+                col.className = 'column';
+                msg.replaceWith(col);
+                msg.querySelector('.name')?.remove();
+                if (s.names && !same) {
+                    const n = doc.createElement('div');
+                    n.className = 'caption';
+                    n.textContent = p.label;
+                    col.append(n);
+                }
+                col.append(msg);
+            }
+            if (theme === 3 && p.me)
+                art.querySelector('.avatar')?.remove();
+            const av = art.querySelector('.avatar');
+            if (av && p.pic && !same) {
+                const img = doc.createElement('img');
+                img.referrerPolicy = 'no-referrer';
+                img.onload = () => av.replaceChildren(img);
+                img.src = p.pic;
+            }
+            const btn = art.querySelector('[data-img]');
+            if (btn) {
+                btn.onclick = () => {
+                    const img = doc.createElement('img');
+                    img.referrerPolicy = 'no-referrer';
+                    img.className = 'media';
+                    img.alt = '圖片';
+                    img.src = btn.dataset.img;
+                    btn.replaceWith(img);
+                };
+                if (s.media)
+                    btn.click();
+            }
+            const play = art.querySelector('[data-trans]');
+            if (play)
+                play.onclick = () => {
+                    const text = art.querySelector('.trans');
+                    text.hidden = !text.hidden;
+                };
+        }
+    }
+    const active = new Map();
+    function process(box) {
+        if (!box.textContent?.includes('[[') || box.closest('pre,code,textarea,[contenteditable=true]'))
+            return;
+        // Split at visual lines without rewriting neighbouring prose or markdown.
+        const runs = [];
+        let start = null, end = null, line = '', prev = false;
+        function flush() {
+            const row = parse(line);
+            if (row && start && end) {
+                if (prev) {
+                    const run = runs[runs.length - 1];
+                    run.rows.push(row);
+                    run.range.setEndAfter(end);
+                }
+                else {
+                    const range = doc.createRange();
+                    range.setStartBefore(start);
+                    range.setEndAfter(end);
+                    runs.push({ range, rows: [row] });
+                }
+            }
+            if (line.trim())
+                prev = !!row;
+            start = end = null;
+            line = '';
+        }
+        // Merge consecutive message-only paragraphs before inline parsing.
+        const blocks = [];
+        let current;
+        for (const n of Array.from(box.childNodes)) {
+            if ((n.nodeType === 3 && !n.textContent?.trim()) || n.nodeName === 'BR')
+                continue;
+            if (n.nodeName !== 'P' || n.querySelector('code,pre,img,button,iframe,.inline-bubbles-host')) {
+                current = undefined;
+                continue;
+            }
+            const lines = Array.from(n.childNodes)
+                .map(c => (c.nodeName === 'BR' ? '\n' : c.textContent))
+                .join('')
+                .split('\n')
+                .filter(x => x.trim())
+                .map(parse);
+            if (!lines.length)
+                continue;
+            if (!lines.every(Boolean)) {
+                current = undefined;
+                continue;
+            }
+            if (!current) {
+                const range = doc.createRange();
+                range.setStartBefore(n);
+                current = { range, rows: [] };
+                blocks.push(current);
+            }
+            current.range.setEndAfter(n);
+            current.rows.push(...lines);
+        }
+        for (const { range, rows } of blocks.reverse())
+            mount(range, rows);
+        for (const node of Array.from(box.childNodes)) {
+            const tag = node.nodeName;
+            if (tag === 'BR') {
+                flush();
+                continue;
+            }
+            if (['P', 'DIV', 'LI', 'BLOCKQUOTE', 'SECTION', 'UL', 'OL', 'DETAILS'].includes(tag)) {
+                flush();
+                prev = false;
+                process(node);
+                continue;
+            }
+            if (!['#text', 'STRONG', 'EM', 'I', 'B', 'A', 'Q', 'DEL'].includes(tag)) {
+                flush();
+                prev = false;
+                continue;
+            }
+            if (node.nodeType === 3 && node.textContent?.includes('\n')) {
+                if (!node.textContent.trim()) {
+                    if (start)
+                        flush();
+                    continue;
+                }
+                const parts = node.textContent.split('\n');
+                let cur = node;
+                parts.forEach((part, i) => {
+                    if (i) {
+                        cur = cur.splitText(parts[i - 1].length);
+                        cur = cur.splitText(1);
+                        flush();
+                    }
+                    if (part) {
+                        start ??= cur;
+                        end = cur;
+                        line += part;
+                    }
+                });
+            }
+            else {
+                start ??= node;
+                end = node;
+                line += node.textContent;
+            }
+        }
+        flush();
+        for (const { range, rows } of runs.reverse())
+            mount(range, rows);
+        function mount(range, rows) {
+            const el = doc.createElement('span');
+            el.className = 'inline-bubbles-host';
+            render(shadow(el), rows);
+            const original = range.extractContents();
+            range.insertNode(el);
+            active.set(el, { rows, original });
+        }
+    }
+    let timer = 0, disposed = false, qrReady = false;
+    const obs = new MutationObserver(schedule);
+    function scan() {
+        obs.disconnect();
+        for (const el of active.keys())
+            if (!el.isConnected)
+                active.delete(el);
+        doc.querySelectorAll('#chat .mes_text').forEach(process);
+        obs.observe(doc.querySelector('#chat') || doc.body, { childList: true, subtree: true, characterData: true });
+    }
+    function schedule() {
+        clearTimeout(timer);
+        timer = window.setTimeout(scan, 180);
+    }
+    const host = doc.createElement('div');
+    doc.body.append(host);
+    const root = shadow(host), dlg = doc.createElement('dialog');
+    root.append(dlg);
+    dlg.innerHTML =
+        '<aside><header>文中氣泡 <small>v' +
+            VERSION +
+            '</small><button data-update>檢查更新</button><button aria-label="關閉">×</button></header><nav>' +
+            ['外觀', '顯示', '通訊錄', '訊息'].map(x => '<button>' + x + '</button>').join('') +
+            '</nav><section></section><footer><button>重設外觀</button><button class="primary">儲存設定</button></footer></aside>';
+    const section = dlg.querySelector('section');
+    let tab = 0, index = 0;
+    const blank = () => ({ scope: '', name: '', display: '', aliases: '', pic: '', user: false });
+    let draft = JSON.parse(JSON.stringify(s)), contact = blank();
+    function pick(i) {
+        index = i;
+        contact = { ...(draft.contacts[i] || { ...blank(), scope: selected }) };
+    }
+    function row(k, label, type = 'checkbox', tip = '') {
+        const v = (tab === 2 ? contact : draft);
+        return ('<div class="row"><span>' +
+            label +
+            (tip ? '<button class="help" title="' + tip + '">?</button>' : '') +
+            '</span>' +
+            (type === 'range' ? '<output>' + v[k] + ' px</output>' : '') +
+            '<input data-key="' +
+            k +
+            '" aria-label="' +
+            label +
+            '" type="' +
+            type +
+            '" ' +
+            (type === 'checkbox' ? (v[k] ? 'checked' : '') : 'value="' + esc(String(v[k])) + '"') +
+            (type === 'range' ? ' min="' + (k === 'size' ? 12 : 0) + '" max="' + (k === 'stroke' ? 4 : 24) + '"' : '') +
+            '></div>');
+    }
+    function options(value) {
+        return [...new Set([chatKey(), ...history, ...draft.contacts.map(c => c.scope), scope(), ''])]
+            .map(k => '<option value="' +
+            esc(k) +
+            '" ' +
+            (k === value ? 'selected' : '') +
+            '>' +
+            esc((k && k === chatKey() ? '本聊天 · ' : '') + title(k)) +
+            '</option>')
+            .join('');
+    }
+    function directory() {
+        const cards = draft.contacts
+            .map((c, i) => c.scope === selected
+            ? '<button data-person="' +
+                i +
+                '">' +
+                (safePic(c.pic)
+                    ? '<img referrerpolicy="no-referrer" src="' + esc(c.pic) + '">'
+                    : '<span class="avatar">' + esc(Array.from(c.name)[0] || '?') + '</span>') +
+                '<span>' +
+                esc(c.display || c.name) +
+                '</span></button>'
+            : '')
+            .join('');
+        return ('<h4>通訊錄跟隨本聊天，切換清單只會更改編輯對象。</h4><select class="book">' +
+            options(selected) +
+            '</select><div class="people">' +
+            cards +
+            '<button data-person="' +
+            draft.contacts.length +
+            '"><span class="avatar">＋</span>新增聯絡人</button></div><div class="row"><button data-export>匯出全部</button><label>匯入通訊錄<input hidden type="file" accept=".json"></label></div>');
+    }
+    function draw() {
+        dlg.querySelectorAll('nav button').forEach((el, i) => el.classList.toggle('on', i === tab));
+        const list = draft.contacts;
+        section.innerHTML = [
+            '<h4>氣泡主題</h4><div class="grid">' +
+                themes
+                    .map((n, j) => '<button data-theme="' +
+                    j +
+                    '" class="' +
+                    (draft.theme === j ? 'on' : '') +
+                    '"><i style="--a:' +
+                    (palettes[j]?.[0] === '#ffffff' ? '#e1e5e4' : palettes[j]?.[0] || draft.incoming) +
+                    ';--b:' +
+                    (palettes[j]?.[1] || draft.out) +
+                    '"></i>' +
+                    n +
+                    '</button>')
+                    .join('') +
+                '</div>' +
+                row('size', '文字大小', 'range') +
+                row('gap', '氣泡間距', 'range') +
+                ([0, 4, 5].includes(draft.theme) ? row('curve', '氣泡圓角', 'range') : '') +
+                (draft.theme === 5
+                    ? row('incoming', '左側底色', 'color') +
+                        row('out', '右側底色', 'color') +
+                        row('leftInk', '左側文字', 'color') +
+                        row('rightInk', '右側文字', 'color') +
+                        row('edge', '邊框顏色', 'color') +
+                        row('stroke', '邊框粗細', 'range') +
+                        '<div class="row">字體<select data-key="font">' +
+                        Object.keys(fonts)
+                            .map((f, i) => '<option value="' +
+                            f +
+                            '" ' +
+                            (draft.font === f ? 'selected' : '') +
+                            '>' +
+                            ['無襯線', '襯線', '西洋手寫', '楷書'][i] +
+                            '</option>')
+                            .join('') +
+                        '</select></div>'
+                    : '') +
+                '<div class="row"><label>匯入自訂氣泡<input type="file" hidden accept=".json" data-skin></label>' +
+                (draft.theme === 5 ? '<button data-download>匯出自訂氣泡</button>' : '') +
+                '</div><div class="row"><button data-guide>下載 CSS 製作指南</button>' +
+                (draft.customCSS ? '<button data-remove-css>移除 CSS</button>' : '') +
+                '</div>',
+            row('autoUpdate', '自動安裝更新', 'checkbox', '開啟後會在載入時從指定 GitHub 倉庫下載、驗證並安裝新版腳本。') +
+                row('right', '我在右側') +
+                row('avatar', '顯示頭像') +
+                row('names', '顯示對方名字') +
+                row('clock', '訊息時間') +
+                row('read', '已讀標記', 'checkbox', '模擬已讀，並非實際回執。'),
+            !editing
+                ? directory()
+                : '<div class="row"><button data-back>‹ 返回</button>' +
+                    esc(title(selected)) +
+                    '</div>' +
+                    row('name', '角色名稱', 'text') +
+                    row('aliases', '別名', 'text', '用逗號分隔多個名稱，例如 Mat, Matt。') +
+                    row('display', '顯示名稱', 'text') +
+                    row('user', '這是我') +
+                    '<div class="row">儲存至<select data-key="scope">' +
+                    options(contact.scope) +
+                    '</select></div>' +
+                    (contact.pic.startsWith('data:')
+                        ? '<div class="row"><img src="' + esc(contact.pic) + '"><button data-clear>清除頭像</button></div>'
+                        : row('pic', '頭像網址', 'text')) +
+                    '<div class="row">上傳頭像<input type="file" accept="image/*"></div><div class="row"><button data-del>移除</button><button data-add>套用聯絡人</button></div><div class="row"><button data-export>匯出通訊錄</button><input type="file" aria-label="匯入通訊錄" accept=".json"></div>',
+            '<div class="row">訊息語言<select data-key="lang">' +
+                ['繁體中文', '简体中文', 'English']
+                    .map((l, i) => {
+                    const v = ['zh-Hant', 'zh-Hans', 'en'][i];
+                    return '<option value="' + v + '" ' + (draft.lang === v ? 'selected' : '') + '>' + l + '</option>';
+                })
+                    .join('') +
+                '</select></div>' +
+                row('voice', '顯示語音波形', 'checkbox', '點播放鍵展開文字，暫無音訊。') +
+                row('trans', '自動展開文字') +
+                row('media', '自動載入外部圖片', 'checkbox', '開啟後會向訊息指定的 HTTPS 網址請求圖片。'),
+        ][tab];
+        section.querySelectorAll('[data-theme]').forEach(b => (b.onclick = () => {
+            draft.theme = Number(b.dataset.theme);
+            draw();
+        }));
+        section.querySelectorAll('.help').forEach(b => (b.onclick = () => toastr.info(b.title)));
+        section.querySelector('[data-guide]')?.addEventListener('click', () => {
+            const a = doc.createElement('a');
+            a.download = '文中氣泡-CSS指南.txt';
+            a.href = URL.createObjectURL(new Blob([guide], { type: 'text/plain;charset=utf-8' }));
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        });
+        section.querySelector('[data-remove-css]')?.addEventListener('click', () => {
+            draft.customCSS = '';
+            draw();
+        });
+        const file = section.querySelector('[data-skin]');
+        if (file)
+            file.onchange = async () => {
+                const f = file.files?.[0];
+                if (!f)
+                    return;
+                try {
+                    if (f.size > 65536)
+                        throw Error();
+                    const raw = JSON.parse(await f.text());
+                    const data = validateSkin({ ...skin, ...raw });
+                    if (raw.css !== undefined)
+                        customRules(raw.css);
+                    draft.customCSS = raw.css || '';
+                    Object.assign(draft, data, { theme: 5 });
+                    draw();
+                }
+                catch {
+                    toastr.error('請選擇自訂氣泡匯出的 bubble-v1 JSON');
+                }
+            };
+        section.querySelector('[data-download]')?.addEventListener('click', () => {
+            const a = doc.createElement('a');
+            const data = {
+                format: 'bubble-v1',
+                ...(draft.customCSS ? { css: draft.customCSS } : {}),
+                ...Object.fromEntries(Object.keys(skin).map(k => [k, draft[k]])),
+            };
+            a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+            a.download = '自訂氣泡.json';
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        });
+        if (tab !== 2)
+            return;
+        const book = section.querySelector('.book');
+        if (book)
+            book.onchange = () => {
+                selected = book.value;
+                draw();
+            };
+        section.querySelectorAll('[data-person]').forEach(b => (b.onclick = () => {
+            editing = true;
+            pick(Number(b.dataset.person));
+            draw();
+        }));
+        section.querySelector('[data-back]')?.addEventListener('click', () => {
+            editing = false;
+            draw();
+        });
+        section.querySelector('[data-clear]')?.addEventListener('click', () => {
+            contact.pic = '';
+            draw();
+        });
+        if (editing) {
+            section.querySelector('[data-add]').onclick = () => {
+                if (applyContact()) {
+                    selected = contact.scope;
+                    editing = false;
+                    draw();
+                }
+            };
+            section.querySelector('[data-del]').onclick = () => {
+                list.splice(index, 1);
+                editing = false;
+                pick(list.length);
+                draw();
+            };
+        }
+        section.querySelector('[data-export]').onclick = () => {
+            const a = doc.createElement('a');
+            a.href = URL.createObjectURL(new Blob([JSON.stringify(list)], { type: 'application/json' }));
+            a.download = '通訊錄.json';
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        };
+        const upload = section.querySelector('input[accept="image/*"]'), load = section.querySelector('input[accept=".json"]');
+        if (upload)
+            upload.onchange = async () => {
+                const f = upload.files?.[0];
+                if (!f)
+                    return;
+                try {
+                    const bmp = await createImageBitmap(f), canvas = doc.createElement('canvas');
+                    canvas.width = canvas.height = 160;
+                    const w = Math.min(bmp.width, bmp.height);
+                    canvas.getContext('2d').drawImage(bmp, (bmp.width - w) / 2, (bmp.height - w) / 2, w, w, 0, 0, 160, 160);
+                    bmp.close();
+                    contact.pic = canvas.toDataURL('image/jpeg', 0.86);
+                    draw();
+                }
+                catch {
+                    toastr.error('無法讀取圖片');
+                }
+            };
+        load.onchange = async () => {
+            try {
+                const data = JSON.parse(await load.files[0].text());
+                if (!Array.isArray(data) ||
+                    !data.every(c => typeof c?.user === 'boolean' &&
+                        ['name', 'display', 'aliases', 'scope', 'pic'].every(k => typeof c[k] === 'string') &&
+                        (!c.pic || safePic(c.pic))))
+                    throw Error();
+                list.push(...data);
+                if (data.length)
+                    selected = data[0].scope;
+                pick(list.length);
+                draw();
+            }
+            catch {
+                toastr.error('通訊錄格式不符');
+            }
+        };
+    }
+    function applyContact() {
+        if (!contact.name.trim() || (contact.pic && !safePic(contact.pic))) {
+            toastr.warning('請填寫名稱，頭像可留空或使用 HTTPS 圖片');
+            return false;
+        }
+        draft.contacts[index] = { ...contact };
+        return true;
+    }
+    section.oninput = e => {
+        const el = e.target, k = el.dataset.key;
+        if (!k)
+            return;
+        (tab === 2 ? contact : draft)[k] =
+            el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value;
+        if (el.type === 'range')
+            el.previousElementSibling.textContent = el.value + ' px';
+    };
+    dlg.querySelectorAll('nav button').forEach((b, i) => (b.onclick = () => {
+        if (tab === 2 && editing && contact.name && !applyContact())
+            return;
+        editing = false;
+        tab = i;
+        draw();
+    }));
+    dlg.querySelector('header button:last-child').addEventListener('click', () => dlg.close());
+    dlg.querySelector('footer button').addEventListener('click', () => {
+        Object.assign(draft, skin, { theme: 0, customCSS: '' });
+        draw();
+    });
+    dlg.querySelector('.primary').addEventListener('click', () => {
+        if (tab === 2 && editing && contact.name && !applyContact())
+            return;
+        replaceVariables({ ...getVariables(vars), bubbles: draft }, vars);
+        s = draft;
+        active.forEach(({ rows }, el) => render(el.shadowRoot, rows));
+        dlg.close();
+    });
+    function open() {
+        draft = JSON.parse(JSON.stringify(s));
+        selected = chatKey();
+        editing = false;
+        history = [];
+        pick(0);
+        const current = selected;
+        if (current && typeof getChatHistoryBrief === 'function')
+            getChatHistoryBrief('current')
+                .then(items => {
+                if (current !== chatKey())
+                    return;
+                history = (items || [])
+                    .map(x => x.file_name || x.chat_id || x.name)
+                    .filter(x => typeof x === 'string')
+                    .map(x => chatKey(x));
+                if (tab === 2 && !editing && dlg.open)
+                    draw();
+            })
+                .catch(() => { });
+        draw();
+        if (!dlg.open)
+            dlg.showModal();
+    }
+    const update = dlg.querySelector('[data-update]');
+    const get = async (path) => {
+        const r = await fetch(BASE + path, { cache: 'no-store', credentials: 'omit' });
+        if (!r.ok)
+            throw Error('GitHub ' + r.status);
+        return r;
+    };
+    const check = createUpdateChecker(async () => (await get('manifest.json')).json());
+    async function upgrade(manual) {
+        if (update.disabled)
+            return;
+        update.disabled = true;
+        try {
+            const m = await check(manual);
+            if (!isNewer(m.version, VERSION)) {
+                update.textContent = '已是最新版';
+                return;
+            }
+            update.textContent = '更新 ' + m.version;
+            if (manual
+                ? !window.parent.confirm('安裝文中氣泡 v' + m.version + '？請先儲存未套用的設定。')
+                : !s.autoUpdate || dlg.open)
+                return;
+            const code = await (await get('releases/' + m.version + '.js')).text();
+            if (!code || code.length > 2000000 || (await sha256Hex(code)) !== m.sha256)
+                throw Error('版本校驗失敗');
+            const id = getScriptId();
+            const count = (nodes) => nodes.reduce((n, x) => n + (x.type === 'folder' ? count(x.scripts) : Number(x.id === id)), 0);
+            const matches = ['global', 'character', 'preset'].filter(type => {
+                try {
+                    return count(getScriptTrees({ type })) > 0;
+                }
+                catch {
+                    return false;
+                }
+            });
+            if (matches.length !== 1)
+                throw Error('找不到唯一腳本');
+            updateScriptTreesWith(t => replaceScriptContent(t, id, code), { type: matches[0] });
+            toastr.success('已提交更新 v' + m.version);
+        }
+        catch (e) {
+            if (manual)
+                toastr.error(String(e));
+            else
+                console.warn('文中氣泡更新', e);
+        }
+        finally {
+            update.disabled = false;
+        }
+    }
+    update.onclick = () => void upgrade(true);
+    if (typeof getScriptTrees === 'function')
+        void upgrade(false);
+    let persona = SillyTavern.name1;
+    if (tavern_events.SETTINGS_UPDATED)
+        eventOn(tavern_events.SETTINGS_UPDATED, () => {
+            if (persona !== SillyTavern.name1) {
+                persona = SillyTavern.name1;
+                active.forEach(({ rows }, el) => render(el.shadowRoot, rows));
+            }
+        });
+    eventOn(QR_EVENT, open);
+    eventOn(getButtonEvent('文中氣泡'), open);
+    eventOn(tavern_events.CHAT_CHANGED, () => {
+        dlg.close();
+        schedule();
+    });
+    enableQuickReply(api)
+        .then(() => {
+        qrReady = true;
+        if (disposed)
+            disableQuickReply(api);
+    })
+        .catch(e => console.warn('文中氣泡：可使用腳本庫按鈕', e));
+    $(window).on('pagehide', () => {
+        disposed = true;
+        clearTimeout(timer);
+        obs.disconnect();
+        host.remove();
+        active.forEach(({ original }, el) => el.replaceWith(original));
+        if (qrReady)
+            disableQuickReply(api);
+    });
+    scan();
+});
+})();
