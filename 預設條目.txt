@@ -24,3 +24,4 @@
 {{setvar::special_textmessages::optional special text messages formatting}}
 
 {{getvar::bubble_gal_instruction}}
+{{getvar::bubble_text_instruction}}
