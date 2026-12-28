@@ -2379,7 +2379,7 @@ $(() => {
             throw Error('GitHub ' + r.status);
         return r;
     };
-    const check = createUpdateChecker(async () => (await get('manifest.json?t=' + Date.now())).json());
+    const check = createUpdateChecker(async () => (await get('manifest-v2.json?t=' + Date.now())).json());
     async function upgrade(manual) {
         if (update.disabled)
             return;
